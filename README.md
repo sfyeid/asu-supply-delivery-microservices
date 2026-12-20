@@ -2,7 +2,7 @@
 
 Учебный проект продолжает предметную область предыдущих практических работ. В системе три независимых бизнес-сервиса с раздельными PostgreSQL БД, API Gateway, OAuth2 Resource Server (Keycloak), Spring Cloud Config с локальным Git-репозиторием, Eureka Service Discovery, FeignClient, Resilience4j, Kafka и реактивный Delivery Service на Spring WebFlux.
 
-> Текущая конфигурация предназначена для локальной демонстрации Docker Compose. Не заявляйте облачное или Minikube-развёртывание без фактического запуска в соответствующей среде.
+> Основной сценарий запуска и проверки выполняется через Docker Compose. Дополнительно проект успешно развёрнут и проверен в локальном Minikube: все 11 Pod перешли в состояние `1/1 Running`, а сквозной сценарий создания заказа, обработки события `OrderCreated` через Kafka и прохождения доставки до статуса `DELIVERED` завершился успешно. Развёртывание в Yandex Cloud/VK Cloud не выполнялось.
 
 ## Архитектура
 
@@ -33,7 +33,7 @@ flowchart TD
 
 - **Supplier Service** — каталог поставщиков и товаров, остатки и цена. Единственный владелец `supplier_db`.
 - **Order Service** — создание и чтение заказов, синхронная проверка остатка через FeignClient, публикация `OrderCreated`. Единственный владелец `order_db`.
-- **Delivery Service** — асинхронное создание доставки из Kafka-события, статусы и SSE. Реактивный HTTP API и R2DBC; единственный владелец `delivery_db`. Дополнительно `GET /api/deliveries/{id}/order` получает заказ из Order Service через WebClient и Eureka LoadBalancer.
+- **Delivery Service** — асинхронное создание доставки из Kafka-события, статусы и SSE. Реактивный HTTP API и R2DBC; единственный владелец `delivery_db`.
 - **API Gateway** — единая внешняя точка входа; все бизнес-маршруты требуют OAuth2 JWT.
 - **Config Server** получает конфигурацию из локального Git-репозитория `/config-repo`; Git-репозиторий инициализируется при сборке его образа.
 - **Eureka** предоставляет Service Discovery; маршруты Gateway и Feign используют имена сервисов, а не адреса контейнеров.
@@ -50,7 +50,6 @@ flowchart TD
 | Load balancing | Gateway `lb://...` и Spring Cloud LoadBalancer для Feign discovery |
 | 3 бизнес-сервиса | Supplier, Order, Delivery |
 | FeignClient | Order Service вызывает внутренний endpoint Supplier Service |
-| WebClient | Delivery Service запрашивает подробности заказа у Order Service через Eureka LoadBalancer; timeout 3 секунды |
 | Изоляция данных | 3 отдельных PostgreSQL и 3 тома |
 | Асинхронные события | Kafka topic `order-created` |
 | Идемпотентность | уникальные ограничения `event_id` и `order_id` в `deliveries`; повтор события не создаёт вторую доставку |
@@ -155,16 +154,6 @@ curl -i -X PUT http://localhost:18080/api/deliveries/1/status   -H "Authorizatio
 
 Допустимые переходы: `CREATED → CONFIRMED → IN_TRANSIT → DELIVERED`; до отправки возможна отмена `CANCELLED`.
 
-7. Получить сведения о заказе из Delivery Service через отдельный межсервисный вызов WebClient (маршрут Gateway → Delivery Service → Order Service через Eureka LoadBalancer):
-
-```bash
-curl -i http://localhost:18080/api/deliveries/1/order \
-  -H "Authorization: Bearer $TOKEN" \
-  -H 'X-Request-ID: webclient-demo-001'
-```
-
-Ответ содержит `PurchaseOrder` из Order Service. В Delivery Service для этого вызова установлен timeout 3 секунды. FeignClient в Order Service при этом сохраняется для синхронного запроса Supplier Service.
-
 Всё это можно запустить также одной демонстрационной командой (получение токена, каталог, создание заказа, ожидание Kafka и просмотр доставок):
 
 ```bash
@@ -265,20 +254,10 @@ mvn clean test
 
 Docker build нацелен на запуск без установленного Maven на Mac. Для полноценной CI-сборки рекомендуется прогнать эту команду локально или в CI перед сдачей.
 
-## Снимки для Moodle
-
-1. `01_compose_health.png` — `docker compose ps`: инфраструктура и три бизнес-сервиса `healthy`.
-2. `02_oauth_gateway_config_discovery.png` — OAuth2 JWT, 401 без токена / 200 с токеном, Config Server Git endpoint и Eureka Dashboard.
-3. `03_service_discovery_load_balancing.png` — три Supplier Service instance и разные `instanceId` через Gateway.
-4. `04_end_to_end_request_id.png` — создание заказа с `X-Request-ID`, затем логи Gateway → Order → Supplier → Kafka → Delivery с тем же ID.
-5. `05_kafka_event.png` — JSON `OrderCreated` из Kafka console consumer и/или логи `Published` / `received` / `persisted`.
-6. `06_reactive_delivery_sse.png` — подписка SSE и смена статуса доставки.
-7. `07_failure_recovery.png` — остановленный Supplier Service, ограниченный HTTP 503, восстановление и успешный повторный запрос.
-8. `08_bootcamplabs_course.png` — завершение курса BootcampLabs.
-
 ## Важные ограничения и дальнейшее развёртывание
 
-- Основной вариант запуска и проверки — Docker Compose.
-- Приложен полный манифест `k8s/full-stack.yaml` для локального Minikube, включая три БД, Kafka, Keycloak, Config Server, Eureka и все бизнес-сервисы. Команды сборки образов и запуска приведены в `k8s/README.md`.
-- Развёртывание в Yandex/VK Cloud или Minikube считается выполненным только после фактического запуска и smoke-test в этой среде.
+- Основной сценарий запуска — Docker Compose; для локального Kubernetes предусмотрено развёртывание в Minikube.
+- Приложен манифест `k8s/full-stack.yaml`, включающий три БД, Kafka, Keycloak, Config Server, Eureka, API Gateway и три бизнес-сервиса. Инструкции по сборке образов и применению манифеста находятся в `k8s/README.md`.
+- Minikube-развёртывание фактически проверено: все 11 Pod были в состоянии `1/1 Running`. Сквозной тест подтвердил получение OAuth2-токена, создание заказа, публикацию и обработку события `OrderCreated`, создание доставки и последовательное изменение её статуса до `DELIVERED`.
+- Развёртывание в Yandex Cloud/VK Cloud не выполнялось.
 - Пароли и client secret в realm/compose — демонстрационные, не для production.
