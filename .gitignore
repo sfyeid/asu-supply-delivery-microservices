@@ -1,0 +1,24 @@
+target/
+**/target/
+.idea/
+.DS_Store
+*.iml
+.env
+
+# Temporary patch files
+PATCH-INSTRUCTIONS.md
+PATCH-NOTES.md
+# Local secrets and certificates
+*.pem
+*.key
+*.p12
+*.jks
+
+# Temporary patch files
+PATCH-INSTRUCTIONS.md
+PATCH-NOTES.md
+# Local secrets and certificates
+*.pem
+*.key
+*.p12
+*.jks

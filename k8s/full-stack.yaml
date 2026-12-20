@@ -1,0 +1,707 @@
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: asu-demo-secrets
+  namespace: asu-delivery
+type: Opaque
+stringData:
+  supplier-db-password: supplier-secret
+  order-db-password: orders-secret
+  delivery-db-password: delivery-secret
+  keycloak-admin-password: admin-dev-password
+  keycloak-client-secret: delivery-secret
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: keycloak-realm
+  namespace: asu-delivery
+data:
+  realm-delivery.json: "{\n  \"realm\": \"delivery\",\n  \"enabled\": true,\n  \"\
+    displayName\": \"ASU Supply and Delivery\",\n  \"clients\": [{\n    \"clientId\"\
+    : \"delivery-gateway\",\n    \"name\": \"Delivery API Gateway\",\n    \"enabled\"\
+    : true,\n    \"protocol\": \"openid-connect\",\n    \"publicClient\": false,\n\
+    \    \"clientAuthenticatorType\": \"client-secret\",\n    \"secret\": \"delivery-secret\"\
+    ,\n    \"serviceAccountsEnabled\": true,\n    \"standardFlowEnabled\": false,\n\
+    \    \"directAccessGrantsEnabled\": false\n  }]\n}\n"
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: config-server
+  namespace: asu-delivery
+spec:
+  selector:
+    app: config-server
+  ports:
+  - port: 8888
+    targetPort: 8888
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: config-server
+  namespace: asu-delivery
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: config-server
+  template:
+    metadata:
+      labels:
+        app: config-server
+    spec:
+      containers:
+      - name: config-server
+        image: asu-config-server:1.0
+        imagePullPolicy: IfNotPresent
+        ports:
+        - containerPort: 8888
+        readinessProbe:
+          httpGet:
+            path: /actuator/health
+            port: 8888
+          initialDelaySeconds: 30
+          periodSeconds: 10
+          timeoutSeconds: 5
+          failureThreshold: 18
+        resources:
+          requests:
+            cpu: 100m
+            memory: 128Mi
+          limits:
+            memory: 512Mi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: discovery-server
+  namespace: asu-delivery
+spec:
+  selector:
+    app: discovery-server
+  ports:
+  - port: 8761
+    targetPort: 8761
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: discovery-server
+  namespace: asu-delivery
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: discovery-server
+  template:
+    metadata:
+      labels:
+        app: discovery-server
+    spec:
+      containers:
+      - name: discovery-server
+        image: asu-discovery-server:1.0
+        imagePullPolicy: IfNotPresent
+        ports:
+        - containerPort: 8761
+        readinessProbe:
+          httpGet:
+            path: /actuator/health
+            port: 8761
+          initialDelaySeconds: 30
+          periodSeconds: 10
+          timeoutSeconds: 5
+          failureThreshold: 18
+        resources:
+          requests:
+            cpu: 100m
+            memory: 128Mi
+          limits:
+            memory: 384Mi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: kafka
+  namespace: asu-delivery
+spec:
+  publishNotReadyAddresses: true
+  selector:
+    app: kafka
+  ports:
+  - name: broker
+    port: 9092
+    targetPort: 9092
+  - name: controller
+    port: 9093
+    targetPort: 9093
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: kafka
+  namespace: asu-delivery
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: kafka
+  template:
+    metadata:
+      labels:
+        app: kafka
+    spec:
+      containers:
+      - name: kafka
+        image: apache/kafka:3.8.1
+        ports:
+        - containerPort: 9092
+        - containerPort: 9093
+        env:
+        - name: KAFKA_NODE_ID
+          value: '1'
+        - name: KAFKA_PROCESS_ROLES
+          value: broker,controller
+        - name: KAFKA_LISTENERS
+          value: PLAINTEXT://:9092,CONTROLLER://:9093
+        - name: KAFKA_ADVERTISED_LISTENERS
+          value: PLAINTEXT://kafka:9092
+        - name: KAFKA_CONTROLLER_LISTENER_NAMES
+          value: CONTROLLER
+        - name: KAFKA_LISTENER_SECURITY_PROTOCOL_MAP
+          value: CONTROLLER:PLAINTEXT,PLAINTEXT:PLAINTEXT
+        - name: KAFKA_CONTROLLER_QUORUM_VOTERS
+          value: 1@localhost:9093
+        - name: KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR
+          value: '1'
+        - name: KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR
+          value: '1'
+        - name: KAFKA_TRANSACTION_STATE_LOG_MIN_ISR
+          value: '1'
+        - name: KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS
+          value: '0'
+        - name: KAFKA_NUM_PARTITIONS
+          value: '3'
+        - name: KAFKA_HEAP_OPTS
+          value: -Xms256m -Xmx512m
+        readinessProbe:
+          exec:
+            command:
+            - /bin/sh
+            - -c
+            - /opt/kafka/bin/kafka-topics.sh --bootstrap-server localhost:9092 --list
+              >/dev/null 2>&1
+          initialDelaySeconds: 25
+          periodSeconds: 10
+          timeoutSeconds: 10
+          failureThreshold: 18
+        resources:
+          requests:
+            cpu: 200m
+            memory: 256Mi
+          limits:
+            memory: 1024Mi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: keycloak
+  namespace: asu-delivery
+spec:
+  selector:
+    app: keycloak
+  ports:
+  - port: 8080
+    targetPort: 8080
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: keycloak
+  namespace: asu-delivery
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: keycloak
+  template:
+    metadata:
+      labels:
+        app: keycloak
+    spec:
+      containers:
+      - name: keycloak
+        image: quay.io/keycloak/keycloak:26.1.4
+        args:
+        - start-dev
+        - --import-realm
+        - --health-enabled=true
+        - --http-enabled=true
+        ports:
+        - containerPort: 8080
+        - containerPort: 9000
+        env:
+        - name: KC_BOOTSTRAP_ADMIN_USERNAME
+          value: admin
+        - name: KC_BOOTSTRAP_ADMIN_PASSWORD
+          valueFrom:
+            secretKeyRef:
+              name: asu-demo-secrets
+              key: keycloak-admin-password
+        - name: KC_HEALTH_ENABLED
+          value: 'true'
+        - name: KC_METRICS_ENABLED
+          value: 'true'
+        - name: KC_HOSTNAME_STRICT
+          value: 'false'
+        volumeMounts:
+        - name: realm-import
+          mountPath: /opt/keycloak/data/import
+          readOnly: true
+        readinessProbe:
+          httpGet:
+            path: /health/ready
+            port: 9000
+          initialDelaySeconds: 45
+          periodSeconds: 10
+          timeoutSeconds: 10
+          failureThreshold: 18
+        resources:
+          requests:
+            cpu: 200m
+            memory: 256Mi
+          limits:
+            memory: 768Mi
+      volumes:
+      - name: realm-import
+        configMap:
+          name: keycloak-realm
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: supplier-db
+  namespace: asu-delivery
+spec:
+  selector:
+    app: supplier-db
+  ports:
+  - port: 5432
+    targetPort: 5432
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: supplier-db
+  namespace: asu-delivery
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: supplier-db
+  template:
+    metadata:
+      labels:
+        app: supplier-db
+    spec:
+      containers:
+      - name: postgres
+        image: postgres:16-alpine
+        ports:
+        - containerPort: 5432
+        env:
+        - name: POSTGRES_DB
+          value: supplier_db
+        - name: POSTGRES_USER
+          value: supplier
+        - name: POSTGRES_PASSWORD
+          valueFrom:
+            secretKeyRef:
+              name: asu-demo-secrets
+              key: supplier-db-password
+        readinessProbe:
+          exec:
+            command:
+            - sh
+            - -c
+            - pg_isready -U supplier -d supplier_db
+          initialDelaySeconds: 5
+          periodSeconds: 5
+          timeoutSeconds: 5
+          failureThreshold: 12
+        resources:
+          requests:
+            cpu: 50m
+            memory: 64Mi
+          limits:
+            memory: 256Mi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: order-db
+  namespace: asu-delivery
+spec:
+  selector:
+    app: order-db
+  ports:
+  - port: 5432
+    targetPort: 5432
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: order-db
+  namespace: asu-delivery
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: order-db
+  template:
+    metadata:
+      labels:
+        app: order-db
+    spec:
+      containers:
+      - name: postgres
+        image: postgres:16-alpine
+        ports:
+        - containerPort: 5432
+        env:
+        - name: POSTGRES_DB
+          value: order_db
+        - name: POSTGRES_USER
+          value: orders
+        - name: POSTGRES_PASSWORD
+          valueFrom:
+            secretKeyRef:
+              name: asu-demo-secrets
+              key: order-db-password
+        readinessProbe:
+          exec:
+            command:
+            - sh
+            - -c
+            - pg_isready -U orders -d order_db
+          initialDelaySeconds: 5
+          periodSeconds: 5
+          timeoutSeconds: 5
+          failureThreshold: 12
+        resources:
+          requests:
+            cpu: 50m
+            memory: 64Mi
+          limits:
+            memory: 256Mi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: delivery-db
+  namespace: asu-delivery
+spec:
+  selector:
+    app: delivery-db
+  ports:
+  - port: 5432
+    targetPort: 5432
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: delivery-db
+  namespace: asu-delivery
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: delivery-db
+  template:
+    metadata:
+      labels:
+        app: delivery-db
+    spec:
+      containers:
+      - name: postgres
+        image: postgres:16-alpine
+        ports:
+        - containerPort: 5432
+        env:
+        - name: POSTGRES_DB
+          value: delivery_db
+        - name: POSTGRES_USER
+          value: delivery
+        - name: POSTGRES_PASSWORD
+          valueFrom:
+            secretKeyRef:
+              name: asu-demo-secrets
+              key: delivery-db-password
+        readinessProbe:
+          exec:
+            command:
+            - sh
+            - -c
+            - pg_isready -U delivery -d delivery_db
+          initialDelaySeconds: 5
+          periodSeconds: 5
+          timeoutSeconds: 5
+          failureThreshold: 12
+        resources:
+          requests:
+            cpu: 50m
+            memory: 64Mi
+          limits:
+            memory: 256Mi
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: supplier-service
+  namespace: asu-delivery
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: supplier-service
+  template:
+    metadata:
+      labels:
+        app: supplier-service
+    spec:
+      containers:
+      - name: supplier-service
+        image: asu-supplier-service:1.0
+        imagePullPolicy: IfNotPresent
+        ports:
+        - containerPort: 8083
+        env:
+        - name: SPRING_CONFIG_IMPORT
+          value: configserver:http://config-server:8888
+        - name: EUREKA_URL
+          value: http://discovery-server:8761/eureka/
+        - name: SUPPLIER_DB_URL
+          value: jdbc:postgresql://supplier-db:5432/supplier_db
+        - name: SUPPLIER_DB_USER
+          value: supplier
+        - name: SUPPLIER_DB_PASSWORD
+          valueFrom:
+            secretKeyRef:
+              name: asu-demo-secrets
+              key: supplier-db-password
+        readinessProbe:
+          httpGet:
+            path: /actuator/health
+            port: 8083
+          initialDelaySeconds: 40
+          periodSeconds: 10
+          timeoutSeconds: 5
+          failureThreshold: 18
+        resources:
+          requests:
+            cpu: 100m
+            memory: 128Mi
+          limits:
+            memory: 512Mi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: supplier-service
+  namespace: asu-delivery
+spec:
+  selector:
+    app: supplier-service
+  ports:
+  - port: 8083
+    targetPort: 8083
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: order-service
+  namespace: asu-delivery
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: order-service
+  template:
+    metadata:
+      labels:
+        app: order-service
+    spec:
+      containers:
+      - name: order-service
+        image: asu-order-service:1.0
+        imagePullPolicy: IfNotPresent
+        ports:
+        - containerPort: 8082
+        env:
+        - name: SPRING_CONFIG_IMPORT
+          value: configserver:http://config-server:8888
+        - name: EUREKA_URL
+          value: http://discovery-server:8761/eureka/
+        - name: ORDER_DB_URL
+          value: jdbc:postgresql://order-db:5432/order_db
+        - name: ORDER_DB_USER
+          value: orders
+        - name: ORDER_DB_PASSWORD
+          valueFrom:
+            secretKeyRef:
+              name: asu-demo-secrets
+              key: order-db-password
+        - name: KAFKA_BOOTSTRAP_SERVERS
+          value: kafka:9092
+        readinessProbe:
+          httpGet:
+            path: /actuator/health
+            port: 8082
+          initialDelaySeconds: 40
+          periodSeconds: 10
+          timeoutSeconds: 5
+          failureThreshold: 18
+        resources:
+          requests:
+            cpu: 100m
+            memory: 128Mi
+          limits:
+            memory: 512Mi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: order-service
+  namespace: asu-delivery
+spec:
+  selector:
+    app: order-service
+  ports:
+  - port: 8082
+    targetPort: 8082
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: delivery-service
+  namespace: asu-delivery
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: delivery-service
+  template:
+    metadata:
+      labels:
+        app: delivery-service
+    spec:
+      containers:
+      - name: delivery-service
+        image: asu-delivery-service:1.0
+        imagePullPolicy: IfNotPresent
+        ports:
+        - containerPort: 8084
+        env:
+        - name: SPRING_CONFIG_IMPORT
+          value: configserver:http://config-server:8888
+        - name: EUREKA_URL
+          value: http://discovery-server:8761/eureka/
+        - name: DELIVERY_R2DBC_URL
+          value: r2dbc:postgresql://delivery-db:5432/delivery_db
+        - name: DELIVERY_DB_USER
+          value: delivery
+        - name: DELIVERY_DB_PASSWORD
+          valueFrom:
+            secretKeyRef:
+              name: asu-demo-secrets
+              key: delivery-db-password
+        - name: KAFKA_BOOTSTRAP_SERVERS
+          value: kafka:9092
+        readinessProbe:
+          httpGet:
+            path: /actuator/health
+            port: 8084
+          initialDelaySeconds: 40
+          periodSeconds: 10
+          timeoutSeconds: 5
+          failureThreshold: 18
+        resources:
+          requests:
+            cpu: 100m
+            memory: 128Mi
+          limits:
+            memory: 512Mi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: delivery-service
+  namespace: asu-delivery
+spec:
+  selector:
+    app: delivery-service
+  ports:
+  - port: 8084
+    targetPort: 8084
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: api-gateway
+  namespace: asu-delivery
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: api-gateway
+  template:
+    metadata:
+      labels:
+        app: api-gateway
+    spec:
+      containers:
+      - name: api-gateway
+        image: asu-api-gateway:1.0
+        imagePullPolicy: IfNotPresent
+        ports:
+        - containerPort: 8080
+        env:
+        - name: SPRING_CONFIG_IMPORT
+          value: configserver:http://config-server:8888
+        - name: EUREKA_URL
+          value: http://discovery-server:8761/eureka/
+        - name: KEYCLOAK_JWK_URI
+          value: http://keycloak:8080/realms/delivery/protocol/openid-connect/certs
+        readinessProbe:
+          httpGet:
+            path: /actuator/health
+            port: 8080
+          initialDelaySeconds: 50
+          periodSeconds: 10
+          timeoutSeconds: 5
+          failureThreshold: 18
+        resources:
+          requests:
+            cpu: 100m
+            memory: 128Mi
+          limits:
+            memory: 512Mi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: api-gateway
+  namespace: asu-delivery
+spec:
+  type: NodePort
+  selector:
+    app: api-gateway
+  ports:
+  - port: 8080
+    targetPort: 8080
+    nodePort: 30080

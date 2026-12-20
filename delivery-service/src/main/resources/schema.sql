@@ -1,0 +1,12 @@
+CREATE TABLE IF NOT EXISTS deliveries (
+  id BIGSERIAL PRIMARY KEY,
+  order_id BIGINT NOT NULL UNIQUE,
+  event_id VARCHAR(64) NOT NULL UNIQUE,
+  customer_name VARCHAR(200) NOT NULL,
+  product_name VARCHAR(200) NOT NULL,
+  address VARCHAR(500) NOT NULL,
+  total_price NUMERIC(14,2) NOT NULL,
+  status VARCHAR(32) NOT NULL,
+  created_at TIMESTAMPTZ NOT NULL,
+  updated_at TIMESTAMPTZ NOT NULL
+);

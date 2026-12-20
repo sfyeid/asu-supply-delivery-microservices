@@ -1,0 +1,37 @@
+server:
+  port: 8082
+spring:
+  datasource:
+    url: ${ORDER_DB_URL:jdbc:postgresql://order-db:5432/order_db}
+    username: ${ORDER_DB_USER:orders}
+    password: ${ORDER_DB_PASSWORD:orders-secret}
+  jpa:
+    hibernate:
+      ddl-auto: update
+    open-in-view: false
+  kafka:
+    bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS:kafka:9092}
+    producer:
+      key-serializer: org.apache.kafka.common.serialization.StringSerializer
+      value-serializer: org.apache.kafka.common.serialization.StringSerializer
+  cloud:
+    openfeign:
+      client:
+        config:
+          supplier-service:
+            connectTimeout: 1000
+            readTimeout: 2000
+            loggerLevel: basic
+resilience4j:
+  retry:
+    instances:
+      supplierService:
+        maxAttempts: 2
+        waitDuration: 300ms
+  circuitbreaker:
+    instances:
+      supplierService:
+        slidingWindowSize: 5
+        minimumNumberOfCalls: 2
+        failureRateThreshold: 50
+        waitDurationInOpenState: 10s

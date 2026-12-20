@@ -1,0 +1,11 @@
+server:
+  port: 8083
+spring:
+  datasource:
+    url: ${SUPPLIER_DB_URL:jdbc:postgresql://supplier-db:5432/supplier_db}
+    username: ${SUPPLIER_DB_USER:supplier}
+    password: ${SUPPLIER_DB_PASSWORD:supplier-secret}
+  jpa:
+    hibernate:
+      ddl-auto: update
+    open-in-view: false

@@ -1,0 +1,17 @@
+server:
+  port: 8084
+spring:
+  r2dbc:
+    url: ${DELIVERY_R2DBC_URL:r2dbc:postgresql://delivery-db:5432/delivery_db}
+    username: ${DELIVERY_DB_USER:delivery}
+    password: ${DELIVERY_DB_PASSWORD:delivery-secret}
+  sql:
+    init:
+      mode: always
+  kafka:
+    bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS:kafka:9092}
+    consumer:
+      group-id: delivery-service
+      auto-offset-reset: earliest
+      key-deserializer: org.apache.kafka.common.serialization.StringDeserializer
+      value-deserializer: org.apache.kafka.common.serialization.StringDeserializer

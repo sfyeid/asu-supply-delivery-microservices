@@ -1,0 +1,3 @@
+package ru.asu.delivery;
+import org.junit.jupiter.api.Test;import ru.asu.delivery.service.DeliveryService;import static org.junit.jupiter.api.Assertions.*;
+class DeliveryStatusPolicyTest {@Test void allowsForwardTransitions(){DeliveryService policy=new DeliveryService(null,null);assertTrue(policy.allowed("CREATED","CONFIRMED"));assertTrue(policy.allowed("CONFIRMED","IN_TRANSIT"));assertTrue(policy.allowed("IN_TRANSIT","DELIVERED"));}@Test void rejectsSkippingAndReverseTransitions(){DeliveryService policy=new DeliveryService(null,null);assertFalse(policy.allowed("CREATED","DELIVERED"));assertFalse(policy.allowed("DELIVERED","IN_TRANSIT"));}}

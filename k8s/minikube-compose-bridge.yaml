@@ -1,0 +1,112 @@
+# Starter workload templates. These Deployments expect infrastructure services
+# (config-server, discovery-server, kafka, Keycloak, and the 3 databases) in the
+# same namespace. The canonical full stack is compose.yaml.
+apiVersion: apps/v1
+kind: Deployment
+metadata: { name: supplier-service, namespace: asu-delivery }
+spec:
+  replicas: 1
+  selector: { matchLabels: { app: supplier-service } }
+  template:
+    metadata: { labels: { app: supplier-service } }
+    spec:
+      containers:
+        - name: supplier-service
+          image: asu-supplier-service:1.0
+          imagePullPolicy: IfNotPresent
+          ports: [{ containerPort: 8083 }]
+          env:
+            - { name: SPRING_CONFIG_IMPORT, value: 'configserver:http://config-server:8888' }
+            - { name: EUREKA_URL, value: 'http://discovery-server:8761/eureka/' }
+            - { name: SUPPLIER_DB_URL, value: 'jdbc:postgresql://supplier-db:5432/supplier_db' }
+          readinessProbe: { httpGet: { path: /actuator/health, port: 8083 }, initialDelaySeconds: 30, periodSeconds: 10 }
+---
+apiVersion: v1
+kind: Service
+metadata: { name: supplier-service, namespace: asu-delivery }
+spec:
+  selector: { app: supplier-service }
+  ports: [{ port: 8083, targetPort: 8083 }]
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: { name: order-service, namespace: asu-delivery }
+spec:
+  replicas: 1
+  selector: { matchLabels: { app: order-service } }
+  template:
+    metadata: { labels: { app: order-service } }
+    spec:
+      containers:
+        - name: order-service
+          image: asu-order-service:1.0
+          imagePullPolicy: IfNotPresent
+          ports: [{ containerPort: 8082 }]
+          env:
+            - { name: SPRING_CONFIG_IMPORT, value: 'configserver:http://config-server:8888' }
+            - { name: EUREKA_URL, value: 'http://discovery-server:8761/eureka/' }
+            - { name: ORDER_DB_URL, value: 'jdbc:postgresql://order-db:5432/order_db' }
+            - { name: KAFKA_BOOTSTRAP_SERVERS, value: 'kafka:9092' }
+          readinessProbe: { httpGet: { path: /actuator/health, port: 8082 }, initialDelaySeconds: 30, periodSeconds: 10 }
+---
+apiVersion: v1
+kind: Service
+metadata: { name: order-service, namespace: asu-delivery }
+spec:
+  selector: { app: order-service }
+  ports: [{ port: 8082, targetPort: 8082 }]
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: { name: delivery-service, namespace: asu-delivery }
+spec:
+  replicas: 1
+  selector: { matchLabels: { app: delivery-service } }
+  template:
+    metadata: { labels: { app: delivery-service } }
+    spec:
+      containers:
+        - name: delivery-service
+          image: asu-delivery-service:1.0
+          imagePullPolicy: IfNotPresent
+          ports: [{ containerPort: 8084 }]
+          env:
+            - { name: SPRING_CONFIG_IMPORT, value: 'configserver:http://config-server:8888' }
+            - { name: EUREKA_URL, value: 'http://discovery-server:8761/eureka/' }
+            - { name: DELIVERY_R2DBC_URL, value: 'r2dbc:postgresql://delivery-db:5432/delivery_db' }
+            - { name: KAFKA_BOOTSTRAP_SERVERS, value: 'kafka:9092' }
+          readinessProbe: { httpGet: { path: /actuator/health, port: 8084 }, initialDelaySeconds: 30, periodSeconds: 10 }
+---
+apiVersion: v1
+kind: Service
+metadata: { name: delivery-service, namespace: asu-delivery }
+spec:
+  selector: { app: delivery-service }
+  ports: [{ port: 8084, targetPort: 8084 }]
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: { name: api-gateway, namespace: asu-delivery }
+spec:
+  replicas: 1
+  selector: { matchLabels: { app: api-gateway } }
+  template:
+    metadata: { labels: { app: api-gateway } }
+    spec:
+      containers:
+        - name: api-gateway
+          image: asu-api-gateway:1.0
+          imagePullPolicy: IfNotPresent
+          ports: [{ containerPort: 8080 }]
+          env:
+            - { name: SPRING_CONFIG_IMPORT, value: 'configserver:http://config-server:8888' }
+            - { name: EUREKA_URL, value: 'http://discovery-server:8761/eureka/' }
+            - { name: KEYCLOAK_JWK_URI, value: 'http://keycloak:8080/realms/delivery/protocol/openid-connect/certs' }
+          readinessProbe: { httpGet: { path: /actuator/health, port: 8080 }, initialDelaySeconds: 30, periodSeconds: 10 }
+---
+apiVersion: v1
+kind: Service
+metadata: { name: api-gateway, namespace: asu-delivery }
+spec:
+  selector: { app: api-gateway }
+  ports: [{ port: 8080, targetPort: 8080 }]

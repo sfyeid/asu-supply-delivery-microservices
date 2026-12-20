@@ -1,0 +1,22 @@
+{
+  "realm": "delivery",
+  "enabled": true,
+  "displayName": "ASU Supply and Delivery",
+  "clients": [
+    {
+      "clientId": "delivery-gateway",
+      "name": "Delivery API Gateway",
+      "enabled": true,
+      "protocol": "openid-connect",
+      "publicClient": false,
+      "bearerOnly": false,
+      "clientAuthenticatorType": "client-secret",
+      "secret": "delivery-secret",
+      "serviceAccountsEnabled": true,
+      "standardFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "authorizationServicesEnabled": false,
+      "defaultClientScopes": ["web-origins", "profile", "roles"]
+    }
+  ]
+}

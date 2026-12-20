@@ -1,0 +1,3 @@
+package ru.asu.order;
+import org.junit.jupiter.api.Test;import ru.asu.order.model.PurchaseOrder;import ru.asu.order.service.OrderEventFactory;import java.math.BigDecimal;import static org.junit.jupiter.api.Assertions.*;
+class OrderEventFactoryTest {@Test void eventContainsOrderAndCorrelationId(){PurchaseOrder order=new PurchaseOrder(1L,"Test Customer","Test address",2,new BigDecimal("20.00"));var event=new OrderEventFactory().create(order,"Keyboard","trace-123");assertNotNull(event.eventId());assertEquals("trace-123",event.requestId());assertEquals("Keyboard",event.productName());assertEquals(new BigDecimal("20.00"),event.totalPrice());}}
